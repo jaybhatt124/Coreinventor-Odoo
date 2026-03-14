@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Users — CoreInventory</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" href="/favicon.png">
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebarMount"></div>
+  <div class="main-content">
+    <div class="topbar">
+      <button class="topbar-btn menu-toggle" id="menuToggle">☰</button>
+      <span class="topbar-title">User Management</span>
+      <button class="topbar-btn" onclick="load()">↻</button>
+    </div>
+    <div class="page">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">👥 Users</h1>
+          <p class="page-subtitle">Manage user accounts and roles — Admin only</p>
+        </div>
+        <div class="page-actions">
+          <a href="/login" class="btn btn-secondary" target="_blank">➕ Register New User</a>
+        </div>
+      </div>
+
+      <!-- Role legend -->
+      <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:24px;">
+        <div class="card" style="border-color:rgba(108,99,255,0.3);">
+          <div style="font-size:24px; margin-bottom:8px;">👑</div>
+          <div style="font-family:var(--font-display); font-weight:700; margin-bottom:6px;">Administrator</div>
+          <div style="font-size:12px; color:var(--text3); line-height:1.6;">
+            Full system access. Can manage users, warehouses, delete products, and perform all operations.
+          </div>
+        </div>
+        <div class="card" style="border-color:rgba(56,189,248,0.3);">
+          <div style="font-size:24px; margin-bottom:8px;">📋</div>
+          <div style="font-family:var(--font-display); font-weight:700; margin-bottom:6px;">Inventory Manager</div>
+          <div style="font-size:12px; color:var(--text3); line-height:1.6;">
+            Can validate receipts, deliveries, transfers. Create/edit products. Perform stock adjustments.
+          </div>
+        </div>
+        <div class="card" style="border-color:rgba(34,211,164,0.3);">
+          <div style="font-size:24px; margin-bottom:8px;">🔧</div>
+          <div style="font-family:var(--font-display); font-weight:700; margin-bottom:6px;">Warehouse Staff</div>
+          <div style="font-size:12px; color:var(--text3); line-height:1.6;">
+            Can view all data and create receipts, deliveries, transfers. Cannot validate or adjust stock.
+          </div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <div class="table-toolbar">
+          <span class="table-toolbar-title">All Users</span>
+          <div class="search-box">
+            <span>🔍</span>
+            <input type="text" id="searchInput" placeholder="Search users..." oninput="filterTable()">
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead>
+              <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Joined</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="tableBody">
+              <tr><td colspan="6"><div class="empty-state"><div class="loading-spinner" style="margin:0 auto;"></div></div></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Change Role Modal -->
+<div class="modal-overlay" id="roleModal">
+  <div class="modal" style="max-width:400px;">
+    <div class="modal-header">
+      <span class="modal-title">Change User Role</span>
+      <button class="modal-close" onclick="closeModal('roleModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="editUserId">
+      <p style="margin-bottom:16px; color:var(--text2); font-size:14px;">
+        Changing role for: <strong id="editUserName"></strong>
+      </p>
+      <div class="form-group">
+        <label>New Role</label>
+        <select id="newRole">
+          <option value="staff">🔧 Warehouse Staff — view & create only</option>
+          <option value="manager">📋 Inventory Manager — can validate operations</option>
+          <option value="admin">👑 Administrator — full access</option>
+        </select>
+      </div>
+      <div style="background:rgba(251,191,36,0.08); border:1px solid rgba(251,191,36,0.2); border-radius:10px; padding:12px; margin-top:12px; font-size:12px; color:var(--amber);">
+        ⚠️ Role changes take effect immediately on next login.
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('roleModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveRole()">Save Role</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+<script src="/js/sidebar.js"></script>
+<script src="/js/api.js"></script>
+<script>
+requireAuth();
+if (!isAdmin()) {
+  showToast('Access denied — Admin only', 'error');
+  setTimeout(() => window.location.href = '/dashboard', 1500);
+}
+document.getElementById('sidebarMount').innerHTML = getSidebarHTML('users');
+initSidebar();
+
+let allUsers = [];
+
+async function load() {
+  try {
+    allUsers = await apiFetch('/auth/users');
+    render(allUsers);
+  } catch(e) { showToast('Failed to load users', 'error'); }
+}
+
+function filterTable() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  render(allUsers.filter(u => u.name.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)));
+}
+
+function render(users) {
+  const tbody = document.getElementById('tableBody');
+  if (!users.length) {
+    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-icon">👥</div><div class="empty-title">No users found</div></div></td></tr>`;
+    return;
+  }
+  const me = getUser();
+  tbody.innerHTML = users.map(u => `
+    <tr style="${!u.is_active ? 'opacity:0.5;' : ''}">
+      <td>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <div style="width:34px; height:34px; background:linear-gradient(135deg, var(--accent), var(--accent3)); border-radius:9px; display:flex; align-items:center; justify-content:center; font-family:var(--font-display); font-weight:700; font-size:14px; flex-shrink:0;">
+            ${u.name[0].toUpperCase()}
+          </div>
+          <div>
+            <div style="font-weight:600;">${u.name} ${u.id == me.id ? '<span style="font-size:10px; background:var(--bg3); padding:2px 6px; border-radius:99px; color:var(--accent2);">You</span>' : ''}</div>
+          </div>
+        </div>
+      </td>
+      <td style="font-family:var(--font-mono); font-size:12px; color:var(--text3);">${u.email}</td>
+      <td>${roleBadge(u.role)}</td>
+      <td>
+        <span class="badge ${u.is_active ? 'badge-done' : 'badge-cancelled'}">
+          ${u.is_active ? 'Active' : 'Disabled'}
+        </span>
+      </td>
+      <td style="color:var(--text3); font-size:13px;">${formatDate(u.created_at)}</td>
+      <td>
+        <div style="display:flex; gap:6px;">
+          ${u.id != me.id ? `
+            <button class="btn btn-secondary btn-sm" onclick="openRoleModal(${u.id},'${u.name}','${u.role}')">
+              ✏️ Role
+            </button>
+            <button class="btn ${u.is_active ? 'btn-danger' : 'btn-success'} btn-sm" onclick="toggleUser(${u.id},'${u.name}',${u.is_active})">
+              ${u.is_active ? '🚫 Disable' : '✅ Enable'}
+            </button>
+          ` : '<span style="font-size:12px; color:var(--text3);">—</span>'}
+        </div>
+      </td>
+    </tr>`).join('');
+}
+
+function openRoleModal(id, name, currentRole) {
+  document.getElementById('editUserId').value = id;
+  document.getElementById('editUserName').textContent = name;
+  document.getElementById('newRole').value = currentRole;
+  document.getElementById('roleModal').classList.add('open');
+}
+
+async function saveRole() {
+  const uid  = document.getElementById('editUserId').value;
+  const role = document.getElementById('newRole').value;
+  try {
+    await apiFetch(`/auth/users/${uid}/role`, { method:'PUT', body:JSON.stringify({role}) });
+    showToast(`✅ Role changed to ${role}`, 'success');
+    closeModal('roleModal');
+    load();
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+async function toggleUser(id, name, isActive) {
+  const action = isActive ? 'disable' : 'enable';
+  if (!confirm(`${action.charAt(0).toUpperCase()+action.slice(1)} user "${name}"?`)) return;
+  try {
+    const res = await apiFetch(`/auth/users/${id}/toggle`, { method:'PUT' });
+    showToast(`User ${res.message}`, 'success');
+    load();
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(m => m.addEventListener('click', e => { if(e.target===m) m.classList.remove('open'); }));
+
+load();
+</script>
+</body>
+</html>

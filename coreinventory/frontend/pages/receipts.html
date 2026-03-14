@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Receipts — CoreInventory</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" href="/favicon.png">
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebarMount"></div>
+  <div class="main-content">
+    <div class="topbar">
+      <button class="topbar-btn menu-toggle" id="menuToggle">☰</button>
+      <span class="topbar-title">Receipts</span>
+      <div class="topbar-search"><span>🔍</span><input type="text" id="searchInput" placeholder="Search receipts..." oninput="filterTable()"></div>
+      <button class="topbar-btn" onclick="loadReceipts()">↻</button>
+    </div>
+    <div class="page">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">📥 Incoming Stock</h1>
+          <p class="page-subtitle">Manage vendor receipts and stock intake</p>
+        </div>
+        <div class="page-actions">
+          <button class="btn btn-primary" onclick="openCreateModal()">➕ New Receipt</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <div class="table-toolbar">
+          <span class="table-toolbar-title">All Receipts</span>
+          <select class="filter-select" id="statusFilter" onchange="loadReceipts()">
+            <option value="">All Status</option>
+            <option value="draft">Draft</option>
+            <option value="waiting">Waiting</option>
+            <option value="ready">Ready</option>
+            <option value="done">Done</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead><tr><th>Reference</th><th>Supplier</th><th>Warehouse</th><th>Items</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
+            <tbody id="tableBody"><tr><td colspan="7"><div class="empty-state"><div class="loading-spinner" style="margin:0 auto;"></div></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="createModal">
+  <div class="modal" style="max-width:720px;">
+    <div class="modal-header">
+      <span class="modal-title" id="createModalTitle">New Receipt</span>
+      <button class="modal-close" onclick="closeModal('createModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="editId">
+      <div class="form-grid">
+        <div class="form-group"><label>Supplier Name</label><input type="text" id="fSupplier" placeholder="e.g. ABC Suppliers Co."></div>
+        <div class="form-group"><label>Warehouse</label><select id="fWarehouse"><option value="">Select Warehouse</option></select></div>
+        <div class="form-group"><label>Status</label><select id="fStatus"><option value="draft">Draft</option><option value="waiting">Waiting</option><option value="ready">Ready</option></select></div>
+        <div class="form-group full"><label>Notes</label><textarea id="fNotes" placeholder="Optional notes..."></textarea></div>
+      </div>
+      <div class="lines-section">
+        <div class="lines-section-header">
+          <span class="lines-section-title">📋 Product Lines</span>
+          <button class="btn btn-secondary btn-sm" onclick="addLine()">➕ Add Line</button>
+        </div>
+        <div id="linesContainer"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('createModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="saveReceipt()">💾 Save Receipt</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="detailModal">
+  <div class="modal" style="max-width:720px;">
+    <div class="modal-header">
+      <span class="modal-title" id="detailTitle">Receipt Detail</span>
+      <button class="modal-close" onclick="closeModal('detailModal')">✕</button>
+    </div>
+    <div class="modal-body" id="detailBody"></div>
+    <div class="modal-footer" id="detailFooter"></div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+<script src="/js/sidebar.js"></script>
+<script src="/js/api.js"></script>
+<script>
+requireAuth();
+document.getElementById('sidebarMount').innerHTML = getSidebarHTML('receipts');
+initSidebar();
+
+let allReceipts = [], products = [], warehouses = [];
+
+async function init() {
+  try {
+    [products, warehouses] = await Promise.all([
+      apiFetch('/products').catch(() => []),
+      apiFetch('/warehouses').catch(() => [])
+    ]);
+    const sel = document.getElementById('fWarehouse');
+    sel.innerHTML = '<option value="">Select Warehouse</option>' + warehouses.map(w => '<option value="' + w.id + '">' + w.name + '</option>').join('');
+  } catch(e) {}
+  loadReceipts();
+}
+
+async function loadReceipts() {
+  const status = document.getElementById('statusFilter').value;
+  const url = '/receipts' + (status ? '?status=' + status : '');
+  try {
+    allReceipts = await apiFetch(url);
+    renderTable(allReceipts);
+  } catch(e) {
+    document.getElementById('tableBody').innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Failed to load</div><div class="empty-text">' + e.message + '</div></div></td></tr>';
+  }
+}
+
+function filterTable() {
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  renderTable(allReceipts.filter(r => r.reference_no.toLowerCase().includes(q) || (r.supplier_name || '').toLowerCase().includes(q)));
+}
+
+function rowActions(r) {
+  var btns = '<button class="btn btn-secondary btn-sm" onclick="viewDetail(' + r.id + ')">👁️ View</button> ';
+  if (r.status !== 'done' && r.status !== 'cancelled') {
+    btns += '<button class="btn btn-secondary btn-sm" onclick="editReceipt(' + r.id + ')">✏️</button> ';
+    if (isManager()) {
+      btns += '<button class="btn btn-success btn-sm" onclick="validateReceipt(' + r.id + ',\'' + r.reference_no + '\')">✅ Validate</button> ';
+      btns += '<button class="btn btn-danger btn-sm" onclick="cancelReceipt(' + r.id + ')">✕</button>';
+    }
+  }
+  return btns;
+}
+
+function renderTable(data) {
+  const tbody = document.getElementById('tableBody');
+  if (!data.length) {
+    tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">📥</div><div class="empty-title">No receipts found</div></div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = data.map(r =>
+    '<tr>' +
+    '<td><span style="font-family:var(--font-mono);font-size:13px;color:var(--accent2);">' + r.reference_no + '</span></td>' +
+    '<td>' + (r.supplier_name || '—') + '</td>' +
+    '<td style="color:var(--text3);">' + (r.warehouse_name || '—') + '</td>' +
+    '<td style="font-family:var(--font-mono);">' + (r.line_count || 0) + ' items</td>' +
+    '<td>' + statusBadge(r.status) + '</td>' +
+    '<td style="color:var(--text3);font-size:13px;">' + formatDate(r.created_at) + '</td>' +
+    '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">' + rowActions(r) + '</div></td>' +
+    '</tr>'
+  ).join('');
+}
+
+function openCreateModal() {
+  document.getElementById('editId').value = '';
+  document.getElementById('createModalTitle').textContent = 'New Receipt';
+  document.getElementById('fSupplier').value = '';
+  document.getElementById('fWarehouse').value = '';
+  document.getElementById('fStatus').value = 'draft';
+  document.getElementById('fNotes').value = '';
+  document.getElementById('linesContainer').innerHTML = '';
+  addLine();
+  document.getElementById('createModal').classList.add('open');
+}
+
+function addLine() {
+  const whId = document.getElementById('fWarehouse').value;
+  const wObj = warehouses.find(w => w.id == whId);
+  const locs = wObj ? wObj.locations : [];
+  const container = document.getElementById('linesContainer');
+  const lineId = Date.now();
+  const div = document.createElement('div');
+  div.className = 'line-item';
+  div.innerHTML =
+    '<div class="form-group" style="margin:0;"><label>Product</label>' +
+    '<select><option value="">Select Product</option>' +
+    products.map(p => '<option value="' + p.id + '">' + p.name + ' (' + p.sku + ')</option>').join('') +
+    '</select></div>' +
+    '<div class="form-group" style="margin:0;"><label>Location</label>' +
+    '<select id="loc-' + lineId + '">' +
+    (locs.length ? locs.map(l => '<option value="' + l.id + '">' + l.name + '</option>').join('') : '<option value="">Select warehouse first</option>') +
+    '</select></div>' +
+    '<div class="form-group" style="margin:0;"><label>Qty Received</label>' +
+    '<input type="number" placeholder="0" min="0" class="line-qty"></div>' +
+    '<button class="btn btn-danger btn-icon" onclick="this.parentElement.remove()">✕</button>';
+  container.appendChild(div);
+
+  document.getElementById('fWarehouse').onchange = function() {
+    const wh2 = warehouses.find(w => w.id == this.value);
+    const ls = wh2 ? wh2.locations : [];
+    document.querySelectorAll('#linesContainer select[id^="loc-"]').forEach(sel => {
+      sel.innerHTML = ls.map(l => '<option value="' + l.id + '">' + l.name + '</option>').join('') || '<option value="">No locations</option>';
+    });
+  };
+}
+
+async function saveReceipt() {
+  const id = document.getElementById('editId').value;
+  const lines = [];
+  document.querySelectorAll('.line-item').forEach(li => {
+    const sels = li.querySelectorAll('select');
+    const qty = li.querySelector('.line-qty');
+    if (sels[0] && sels[0].value) {
+      lines.push({ product_id: sels[0].value, location_id: sels[1] ? sels[1].value || null : null, expected_qty: parseFloat(qty.value) || 0, received_qty: parseFloat(qty.value) || 0 });
+    }
+  });
+  const payload = { supplier_name: document.getElementById('fSupplier').value, warehouse_id: document.getElementById('fWarehouse').value || null, status: document.getElementById('fStatus').value, notes: document.getElementById('fNotes').value, lines: lines };
+  try {
+    if (id) { await apiFetch('/receipts/' + id, { method: 'PUT', body: JSON.stringify(payload) }); showToast('Receipt updated', 'success'); }
+    else { await apiFetch('/receipts', { method: 'POST', body: JSON.stringify(payload) }); showToast('Receipt created ✅', 'success'); }
+    closeModal('createModal'); loadReceipts();
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+async function editReceipt(id) {
+  try {
+    const r = await apiFetch('/receipts/' + id);
+    document.getElementById('editId').value = id;
+    document.getElementById('createModalTitle').textContent = 'Edit Receipt';
+    document.getElementById('fSupplier').value = r.supplier_name || '';
+    document.getElementById('fWarehouse').value = r.warehouse_id || '';
+    document.getElementById('fStatus').value = r.status;
+    document.getElementById('fNotes').value = r.notes || '';
+    document.getElementById('linesContainer').innerHTML = '';
+    (r.lines || []).forEach(l => {
+      const wh2 = warehouses.find(w => w.id == r.warehouse_id);
+      const locs = wh2 ? wh2.locations : [];
+      const container = document.getElementById('linesContainer');
+      const div = document.createElement('div'); div.className = 'line-item';
+      div.innerHTML =
+        '<select>' + products.map(p => '<option value="' + p.id + '"' + (p.id == l.product_id ? ' selected' : '') + '>' + p.name + ' (' + p.sku + ')</option>').join('') + '</select>' +
+        '<select>' + locs.map(loc => '<option value="' + loc.id + '"' + (loc.id == l.location_id ? ' selected' : '') + '>' + loc.name + '</option>').join('') + '</select>' +
+        '<input type="number" value="' + (l.received_qty || l.expected_qty || 0) + '" class="line-qty">' +
+        '<button class="btn btn-danger btn-icon" onclick="this.parentElement.remove()">✕</button>';
+      container.appendChild(div);
+    });
+    if (!r.lines || !r.lines.length) addLine();
+    document.getElementById('createModal').classList.add('open');
+  } catch(e) { showToast('Failed to load receipt', 'error'); }
+}
+
+async function viewDetail(id) {
+  document.getElementById('detailBody').innerHTML = '<div class="empty-state"><div class="loading-spinner" style="margin:0 auto;"></div></div>';
+  document.getElementById('detailModal').classList.add('open');
+  try {
+    const r = await apiFetch('/receipts/' + id);
+    document.getElementById('detailTitle').textContent = '📄 ' + r.reference_no;
+    var linesHtml = (r.lines || []).map(l =>
+      '<tr><td>' + l.product_name + '</td><td><span class="sku-chip">' + l.sku + '</span></td>' +
+      '<td style="color:var(--text3);">' + (l.location_name || '—') + '</td>' +
+      '<td style="font-family:var(--font-mono);">' + formatNum(l.expected_qty) + ' ' + l.uom + '</td>' +
+      '<td style="font-family:var(--font-mono);color:var(--green);font-weight:600;">' + formatNum(l.received_qty) + ' ' + l.uom + '</td></tr>'
+    ).join('');
+    document.getElementById('detailBody').innerHTML =
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0;margin-bottom:20px;">' +
+      '<div class="detail-item"><div class="detail-label">Supplier</div><div class="detail-value">' + (r.supplier_name || '—') + '</div></div>' +
+      '<div class="detail-item"><div class="detail-label">Warehouse</div><div class="detail-value">' + (r.warehouse_name || '—') + '</div></div>' +
+      '<div class="detail-item"><div class="detail-label">Status</div><div class="detail-value">' + statusBadge(r.status) + '</div></div>' +
+      '<div class="detail-item"><div class="detail-label">Created</div><div class="detail-value">' + formatDateTime(r.created_at) + '</div></div>' +
+      (r.notes ? '<div class="detail-item" style="grid-column:1/-1;"><div class="detail-label">Notes</div><div class="detail-value">' + r.notes + '</div></div>' : '') +
+      '</div>' +
+      '<div class="lines-section-title" style="margin-bottom:12px;">📋 Product Lines</div>' +
+      '<table class="data-table"><thead><tr><th>Product</th><th>SKU</th><th>Location</th><th>Expected</th><th>Received</th></tr></thead><tbody>' + linesHtml + '</tbody></table>';
+    var footer = '<button class="btn btn-secondary" onclick="closeModal(\'detailModal\')">Close</button>';
+    if (r.status !== 'done' && r.status !== 'cancelled' && isManager()) {
+      footer += ' <button class="btn btn-success" onclick="validateReceipt(' + r.id + ',\'' + r.reference_no + '\')">✅ Validate & Update Stock</button>';
+    }
+    document.getElementById('detailFooter').innerHTML = footer;
+  } catch(e) { showToast('Failed to load detail', 'error'); }
+}
+
+async function validateReceipt(id, ref) {
+  if (!confirm('Validate receipt ' + ref + '? This will update stock levels and cannot be undone.')) return;
+  try {
+    await apiFetch('/receipts/' + id + '/validate', { method: 'POST' });
+    showToast('✅ Receipt validated! Stock updated.', 'success');
+    closeModal('detailModal'); loadReceipts();
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+async function cancelReceipt(id) {
+  if (!confirm('Cancel this receipt?')) return;
+  try {
+    await apiFetch('/receipts/' + id + '/cancel', { method: 'POST' });
+    showToast('Receipt cancelled', 'warning'); loadReceipts();
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(function(m) { m.addEventListener('click', function(e) { if (e.target === m) m.classList.remove('open'); }); });
+init();
+</script>
+</body>
+</html>

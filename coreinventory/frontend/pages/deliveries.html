@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deliveries — CoreInventory</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" href="/favicon.png">
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebarMount"></div>
+  <div class="main-content">
+    <div class="topbar">
+      <button class="topbar-btn menu-toggle" id="menuToggle">☰</button>
+      <span class="topbar-title">Deliveries</span>
+      <div class="topbar-search"><span>🔍</span><input type="text" id="searchInput" placeholder="Search deliveries..." oninput="filterTable()"></div>
+      <button class="topbar-btn" onclick="load()">↻</button>
+    </div>
+    <div class="page">
+      <div class="page-header">
+        <div><h1 class="page-title">📤 Outgoing Stock</h1><p class="page-subtitle">Manage customer deliveries and dispatch</p></div>
+        <div class="page-actions"><button class="btn btn-primary" onclick="openModal()">➕ New Delivery</button></div>
+      </div>
+      <div class="table-wrap">
+        <div class="table-toolbar">
+          <span class="table-toolbar-title">All Deliveries</span>
+          <select class="filter-select" id="statusFilter" onchange="load()">
+            <option value="">All Status</option><option value="draft">Draft</option><option value="waiting">Waiting</option>
+            <option value="ready">Ready</option><option value="done">Done</option><option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead><tr><th>Reference</th><th>Customer</th><th>Warehouse</th><th>Items</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
+            <tbody id="tableBody"><tr><td colspan="7"><div class="empty-state"><div class="loading-spinner" style="margin:0 auto;"></div></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="createModal">
+  <div class="modal" style="max-width:720px;">
+    <div class="modal-header"><span class="modal-title">New Delivery Order</span><button class="modal-close" onclick="closeModal('createModal')">✕</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group"><label>Customer Name</label><input type="text" id="fCustomer" placeholder="e.g. XYZ Company"></div>
+        <div class="form-group"><label>Warehouse</label><select id="fWarehouse"><option value="">Select Warehouse</option></select></div>
+        <div class="form-group"><label>Status</label><select id="fStatus"><option value="draft">Draft</option><option value="waiting">Waiting</option><option value="ready">Ready</option></select></div>
+        <div class="form-group full"><label>Notes</label><textarea id="fNotes" placeholder="Delivery instructions..."></textarea></div>
+      </div>
+      <div class="lines-section">
+        <div class="lines-section-header"><span class="lines-section-title">📋 Items to Deliver</span><button class="btn btn-secondary btn-sm" onclick="addLine()">➕ Add Item</button></div>
+        <div id="linesContainer"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('createModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="save()">💾 Save Delivery</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="detailModal">
+  <div class="modal" style="max-width:720px;">
+    <div class="modal-header"><span class="modal-title" id="detailTitle">Delivery Detail</span><button class="modal-close" onclick="closeModal('detailModal')">✕</button></div>
+    <div class="modal-body" id="detailBody"></div>
+    <div class="modal-footer" id="detailFooter"></div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+<script src="/js/sidebar.js"></script><script src="/js/api.js"></script>
+<script>
+requireAuth();
+document.getElementById('sidebarMount').innerHTML = getSidebarHTML('deliveries');
+initSidebar();
+
+var allData = [], products = [], warehouses = [];
+
+async function init() {
+  try {
+    var res = await Promise.all([apiFetch('/products').catch(function(){return[];}), apiFetch('/warehouses').catch(function(){return[];})]);
+    products = res[0]; warehouses = res[1];
+    document.getElementById('fWarehouse').innerHTML = '<option value="">Select Warehouse</option>' + warehouses.map(function(w){return '<option value="'+w.id+'">'+w.name+'</option>';}).join('');
+  } catch(e) {}
+  load();
+}
+
+async function load() {
+  var status = document.getElementById('statusFilter').value;
+  try {
+    allData = await apiFetch('/deliveries' + (status ? '?status='+status : ''));
+    render(allData);
+  } catch(e) {
+    document.getElementById('tableBody').innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Failed to load: ' + e.message + '</div></div></td></tr>';
+  }
+}
+
+function filterTable() {
+  var q = document.getElementById('searchInput').value.toLowerCase();
+  render(allData.filter(function(d){return d.reference_no.toLowerCase().includes(q)||(d.customer_name||'').toLowerCase().includes(q);}));
+}
+
+function rowActions(d) {
+  var btns = '<button class="btn btn-secondary btn-sm" onclick="viewDetail('+d.id+')">👁️ View</button> ';
+  if (d.status !== 'done' && d.status !== 'cancelled') {
+    if (isManager()) btns += '<button class="btn btn-danger btn-sm" onclick="validateDelivery('+d.id+',\''+d.reference_no+'\')">✅ Dispatch</button> ';
+    btns += '<button class="btn btn-secondary btn-sm" onclick="cancelDel('+d.id+')">✕ Cancel</button>';
+  }
+  return btns;
+}
+
+function render(data) {
+  var tbody = document.getElementById('tableBody');
+  if (!data.length) { tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">📤</div><div class="empty-title">No deliveries found</div></div></td></tr>'; return; }
+  tbody.innerHTML = data.map(function(d) {
+    return '<tr>' +
+      '<td><span style="font-family:var(--font-mono);font-size:13px;color:var(--accent3);">'+d.reference_no+'</span></td>' +
+      '<td>'+(d.customer_name||'—')+'</td>' +
+      '<td style="color:var(--text3);">'+(d.warehouse_name||'—')+'</td>' +
+      '<td style="font-family:var(--font-mono);">'+(d.line_count||0)+' items</td>' +
+      '<td>'+statusBadge(d.status)+'</td>' +
+      '<td style="color:var(--text3);font-size:13px;">'+formatDate(d.created_at)+'</td>' +
+      '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">'+rowActions(d)+'</div></td></tr>';
+  }).join('');
+}
+
+function openModal() {
+  ['fCustomer','fNotes'].forEach(function(id){document.getElementById(id).value='';});
+  document.getElementById('fStatus').value = 'draft';
+  document.getElementById('linesContainer').innerHTML = '';
+  addLine();
+  document.getElementById('createModal').classList.add('open');
+}
+
+function addLine() {
+  var whId = document.getElementById('fWarehouse').value;
+  var wh = warehouses.find(function(w){return w.id==whId;});
+  var locs = wh ? wh.locations : [];
+  var div = document.createElement('div'); div.className = 'line-item';
+  div.innerHTML =
+    '<div class="form-group" style="margin:0;"><label>Product</label><select><option value="">Select Product</option>' +
+    products.map(function(p){return '<option value="'+p.id+'">'+p.name+' ('+p.sku+')</option>';}).join('') + '</select></div>' +
+    '<div class="form-group" style="margin:0;"><label>From Location</label><select>' +
+    (locs.length ? locs.map(function(l){return '<option value="'+l.id+'">'+l.name+'</option>';}).join('') : '<option value="">Select warehouse first</option>') +
+    '</select></div>' +
+    '<div class="form-group" style="margin:0;"><label>Qty</label><input type="number" placeholder="0" min="0" class="line-qty"></div>' +
+    '<button class="btn btn-danger btn-icon" onclick="this.parentElement.remove()">✕</button>';
+  document.getElementById('linesContainer').appendChild(div);
+
+  document.getElementById('fWarehouse').onchange = function() {
+    var wh2 = warehouses.find(function(w){return w.id==document.getElementById('fWarehouse').value;});
+    var ls = wh2 ? wh2.locations : [];
+    document.querySelectorAll('#linesContainer select:nth-child(2)').forEach(function(sel){
+      sel.innerHTML = ls.map(function(l){return '<option value="'+l.id+'">'+l.name+'</option>';}).join('') || '<option value="">No locations</option>';
+    });
+  };
+}
+
+async function save() {
+  var lines = [];
+  document.querySelectorAll('.line-item').forEach(function(li) {
+    var sels = li.querySelectorAll('select');
+    var qty = li.querySelector('.line-qty');
+    if (sels[0] && sels[0].value) lines.push({product_id:sels[0].value, location_id:sels[1]?sels[1].value||null:null, qty:parseFloat(qty.value)||0});
+  });
+  try {
+    await apiFetch('/deliveries', {method:'POST', body:JSON.stringify({customer_name:document.getElementById('fCustomer').value, warehouse_id:document.getElementById('fWarehouse').value||null, status:document.getElementById('fStatus').value, notes:document.getElementById('fNotes').value, lines:lines})});
+    showToast('Delivery created ✅', 'success'); closeModal('createModal'); load();
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+async function viewDetail(id) {
+  document.getElementById('detailBody').innerHTML = '<div class="empty-state"><div class="loading-spinner" style="margin:0 auto;"></div></div>';
+  document.getElementById('detailModal').classList.add('open');
+  try {
+    var d = await apiFetch('/deliveries/' + id);
+    document.getElementById('detailTitle').textContent = '📄 ' + d.reference_no;
+    var linesHtml = (d.lines||[]).map(function(l){return '<tr><td>'+l.product_name+'</td><td><span class="sku-chip">'+l.sku+'</span></td><td style="color:var(--text3);">'+(l.location_name||'—')+'</td><td style="font-family:var(--font-mono);color:var(--red);font-weight:600;">−'+formatNum(l.qty)+' '+l.uom+'</td></tr>';}).join('');
+    document.getElementById('detailBody').innerHTML =
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0;margin-bottom:20px;">' +
+      '<div class="detail-item"><div class="detail-label">Customer</div><div class="detail-value">'+(d.customer_name||'—')+'</div></div>' +
+      '<div class="detail-item"><div class="detail-label">Warehouse</div><div class="detail-value">'+(d.warehouse_name||'—')+'</div></div>' +
+      '<div class="detail-item"><div class="detail-label">Status</div><div class="detail-value">'+statusBadge(d.status)+'</div></div>' +
+      '<div class="detail-item"><div class="detail-label">Created</div><div class="detail-value">'+formatDateTime(d.created_at)+'</div></div>' +
+      (d.notes?'<div class="detail-item" style="grid-column:1/-1;"><div class="detail-label">Notes</div><div class="detail-value">'+d.notes+'</div></div>':'') +
+      '</div>' +
+      '<table class="data-table"><thead><tr><th>Product</th><th>SKU</th><th>Location</th><th>Qty</th></tr></thead><tbody>' + linesHtml + '</tbody></table>';
+    var footer = '<button class="btn btn-secondary" onclick="closeModal(\'detailModal\')">Close</button>';
+    if (d.status !== 'done' && d.status !== 'cancelled' && isManager()) {
+      footer += ' <button class="btn btn-danger" onclick="validateDelivery('+d.id+',\''+d.reference_no+'\')">📤 Dispatch & Update Stock</button>';
+    }
+    document.getElementById('detailFooter').innerHTML = footer;
+  } catch(e) { showToast('Failed to load detail', 'error'); }
+}
+
+async function validateDelivery(id, ref) {
+  if (!confirm('Dispatch delivery ' + ref + '? This will deduct stock and cannot be undone.')) return;
+  try {
+    await apiFetch('/deliveries/' + id + '/validate', {method:'POST'});
+    showToast('✅ Delivery dispatched! Stock reduced.', 'success');
+    closeModal('detailModal'); load();
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+async function cancelDel(id) {
+  if (!confirm('Cancel this delivery?')) return;
+  try { await apiFetch('/deliveries/'+id+'/cancel',{method:'POST'}); showToast('Cancelled','warning'); load(); }
+  catch(e) { showToast(e.message,'error'); }
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)m.classList.remove('open');});});
+init();
+</script>
+</body>
+</html>

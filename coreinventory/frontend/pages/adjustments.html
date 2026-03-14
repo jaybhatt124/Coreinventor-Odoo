@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Adjustments — CoreInventory</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" href="/favicon.png">
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebarMount"></div>
+  <div class="main-content">
+    <div class="topbar">
+      <button class="topbar-btn menu-toggle" id="menuToggle">☰</button>
+      <span class="topbar-title">Stock Adjustments</span>
+      <button class="topbar-btn" onclick="load()">↻</button>
+    </div>
+    <div class="page">
+      <div class="page-header">
+        <div><h1 class="page-title">⚖️ Stock Adjustments</h1><p class="page-subtitle">Fix discrepancies between physical count and system stock</p></div>
+        <div class="page-actions"><button class="btn btn-primary" onclick="openModal()">➕ New Adjustment</button></div>
+      </div>
+      <div class="table-wrap">
+        <div class="table-toolbar"><span class="table-toolbar-title">All Adjustments</span></div>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead><tr><th>Reference</th><th>Product</th><th>Location</th><th>System Qty</th><th>Counted</th><th>Difference</th><th>Status</th><th>Date</th><th>Action</th></tr></thead>
+            <tbody id="tableBody"><tr><td colspan="9"><div class="empty-state"><div class="loading-spinner" style="margin:0 auto;"></div></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="createModal">
+  <div class="modal" style="max-width:520px;">
+    <div class="modal-header"><span class="modal-title">New Stock Adjustment</span><button class="modal-close" onclick="closeModal('createModal')">✕</button></div>
+    <div class="modal-body">
+      <div style="background:rgba(251,191,36,0.08);border:1px solid rgba(251,191,36,0.25);border-radius:10px;padding:12px 14px;margin-bottom:18px;font-size:13px;color:var(--amber);">
+        ⚠️ Adjustments permanently change stock levels. Use only after physical count verification.
+      </div>
+      <div class="form-grid">
+        <div class="form-group"><label>Product *</label><select id="fProduct" onchange="loadSystemQty()"><option value="">Select Product</option></select></div>
+        <div class="form-group"><label>Location *</label><select id="fLocation" onchange="loadSystemQty()"><option value="">Select Location</option></select></div>
+        <div class="form-group"><label>System Stock (current)</label><input type="number" id="fSystemQty" readonly style="opacity:0.6;cursor:not-allowed;"></div>
+        <div class="form-group"><label>Physical Count *</label><input type="number" id="fCountedQty" placeholder="Enter actual count" oninput="calcDiff()" min="0"></div>
+        <div class="form-group"><label>Difference</label><input type="text" id="fDiff" readonly style="cursor:not-allowed;font-weight:600;"></div>
+        <div class="form-group full"><label>Reason *</label><textarea id="fReason" placeholder="e.g. Damaged goods, Theft, Counting error..."></textarea></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('createModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="save()">💾 Create & Apply</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+<script src="/js/sidebar.js"></script><script src="/js/api.js"></script>
+<script>
+requireAuth();
+document.getElementById('sidebarMount').innerHTML = getSidebarHTML('adjustments');
+initSidebar();
+
+var products = [], allLocs = [];
+
+async function init() {
+  try {
+    var res = await Promise.all([apiFetch('/products').catch(function(){return[];}), apiFetch('/warehouses').catch(function(){return[];})]);
+    products = res[0];
+    var warehouses = res[1];
+    document.getElementById('fProduct').innerHTML = '<option value="">Select Product</option>' +
+      products.map(function(p){return '<option value="'+p.id+'">'+p.name+' ('+p.sku+')</option>';}).join('');
+    warehouses.forEach(function(w){ w.locations.forEach(function(l){ allLocs.push({id:l.id, name:w.name+' → '+l.name}); }); });
+    document.getElementById('fLocation').innerHTML = '<option value="">Select Location</option>' +
+      allLocs.map(function(l){return '<option value="'+l.id+'">'+l.name+'</option>';}).join('');
+  } catch(e) {}
+  load();
+}
+
+async function load() {
+  try {
+    var data = await apiFetch('/adjustments');
+    var tbody = document.getElementById('tableBody');
+    if (!data.length) { tbody.innerHTML = '<tr><td colspan="9"><div class="empty-state"><div class="empty-icon">⚖️</div><div class="empty-title">No adjustments yet</div></div></td></tr>'; return; }
+    tbody.innerHTML = data.map(function(a) {
+      var diffColor = a.difference > 0 ? 'var(--green)' : a.difference < 0 ? 'var(--red)' : 'var(--text3)';
+      var diffStr = (a.difference > 0 ? '+' : '') + formatNum(a.difference);
+      var action = (a.status === 'draft' && isManager()) ? '<button class="btn btn-success btn-sm" onclick="applyAdj('+a.id+')">✅ Apply</button>' : '';
+      return '<tr>' +
+        '<td><span style="font-family:var(--font-mono);color:var(--amber);">'+a.reference_no+'</span></td>' +
+        '<td>'+a.product_name+'</td>' +
+        '<td style="color:var(--text3);font-size:13px;">'+a.location_name+'</td>' +
+        '<td style="font-family:var(--font-mono);">'+formatNum(a.system_qty)+'</td>' +
+        '<td style="font-family:var(--font-mono);">'+formatNum(a.counted_qty)+'</td>' +
+        '<td style="font-family:var(--font-mono);font-weight:600;color:'+diffColor+';">'+diffStr+'</td>' +
+        '<td>'+statusBadge(a.status)+'</td>' +
+        '<td style="color:var(--text3);font-size:13px;">'+formatDate(a.created_at)+'</td>' +
+        '<td>'+action+'</td></tr>';
+    }).join('');
+  } catch(e) {
+    document.getElementById('tableBody').innerHTML = '<tr><td colspan="9"><div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Failed to load: '+e.message+'</div></div></td></tr>';
+  }
+}
+
+function openModal() {
+  document.getElementById('fProduct').value = '';
+  document.getElementById('fLocation').value = '';
+  document.getElementById('fSystemQty').value = '';
+  document.getElementById('fCountedQty').value = '';
+  document.getElementById('fDiff').value = '';
+  document.getElementById('fDiff').style.color = 'var(--text)';
+  document.getElementById('fReason').value = '';
+  document.getElementById('createModal').classList.add('open');
+}
+
+async function loadSystemQty() {
+  var pid = document.getElementById('fProduct').value;
+  var lid = document.getElementById('fLocation').value;
+  if (!pid || !lid) return;
+  try {
+    var p = await apiFetch('/products/' + pid);
+    var loc = (p.stock_by_location || []).find(function(s){return s.location_id == lid;});
+    document.getElementById('fSystemQty').value = loc ? loc.quantity : 0;
+    calcDiff();
+  } catch(e) { document.getElementById('fSystemQty').value = 0; }
+}
+
+function calcDiff() {
+  var sys = parseFloat(document.getElementById('fSystemQty').value) || 0;
+  var cnt = parseFloat(document.getElementById('fCountedQty').value) || 0;
+  var diff = cnt - sys;
+  var el = document.getElementById('fDiff');
+  el.value = (diff > 0 ? '+' : '') + diff;
+  el.style.color = diff > 0 ? 'var(--green)' : diff < 0 ? 'var(--red)' : 'var(--text)';
+}
+
+async function save() {
+  var pid = document.getElementById('fProduct').value;
+  var lid = document.getElementById('fLocation').value;
+  var qty = parseFloat(document.getElementById('fCountedQty').value);
+  var reason = document.getElementById('fReason').value.trim();
+  if (!pid || !lid) return showToast('Select product and location', 'warning');
+  if (isNaN(qty)) return showToast('Enter counted quantity', 'warning');
+  if (!reason) return showToast('Reason is required', 'warning');
+  try {
+    var adj = await apiFetch('/adjustments', {method:'POST', body:JSON.stringify({product_id:pid, location_id:lid, counted_qty:qty, reason:reason})});
+    await apiFetch('/adjustments/' + adj.id + '/validate', {method:'POST'});
+    showToast('✅ Adjustment applied! Stock updated.', 'success');
+    closeModal('createModal'); load();
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+async function applyAdj(id) {
+  if (!confirm('Apply this adjustment? Stock will be permanently updated.')) return;
+  try {
+    await apiFetch('/adjustments/' + id + '/validate', {method:'POST'});
+    showToast('Adjustment applied ✅', 'success'); load();
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)m.classList.remove('open');});});
+init();
+</script>
+</body>
+</html>

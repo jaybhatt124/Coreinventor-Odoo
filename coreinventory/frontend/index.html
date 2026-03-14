@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CoreInventory — Sign In</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" href="/favicon.png">
+<style>
+:root {
+  --bg: #0a0a0f; --bg1: #0f0f1a; --bg2: #141420; --bg3: #1a1a2e;
+  --border: rgba(255,255,255,0.06); --border2: rgba(255,255,255,0.12);
+  --accent: #6c63ff; --accent2: #a78bfa; --accent3: #38bdf8;
+  --green: #22d3a4; --red: #f87171; --text: #f0f0f8; --text2: #9898b8; --text3: #5a5a7a;
+  --font-display: 'Syne', sans-serif; --font-body: 'Outfit', sans-serif; --font-mono: 'JetBrains Mono', monospace;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  position: relative;
+  overflow: hidden;
+}
+
+/* Animated BG */
+.bg-grid {
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(108,99,255,0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(108,99,255,0.04) 1px, transparent 1px);
+  background-size: 50px 50px;
+  pointer-events: none;
+}
+.bg-glow {
+  position: fixed;
+  width: 600px; height: 600px;
+  background: radial-gradient(circle, rgba(108,99,255,0.12) 0%, transparent 70%);
+  top: -200px; left: -100px;
+  pointer-events: none;
+  animation: float 8s ease-in-out infinite;
+}
+.bg-glow2 {
+  position: fixed;
+  width: 400px; height: 400px;
+  background: radial-gradient(circle, rgba(56,189,248,0.08) 0%, transparent 70%);
+  bottom: -100px; right: -100px;
+  pointer-events: none;
+  animation: float 10s ease-in-out infinite reverse;
+}
+@keyframes float {
+  0%,100% { transform: translate(0,0); }
+  50% { transform: translate(20px, -30px); }
+}
+
+.auth-container {
+  width: 100%;
+  max-width: 440px;
+  position: relative;
+  z-index: 1;
+}
+
+.auth-logo {
+  text-align: center;
+  margin-bottom: 32px;
+  animation: fadeUp 0.5s ease;
+}
+.logo-icon-wrap {
+  width: 56px; height: 56px;
+  background: linear-gradient(135deg, var(--accent), var(--accent3));
+  border-radius: 16px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 26px;
+  margin-bottom: 14px;
+  box-shadow: 0 8px 32px rgba(108,99,255,0.35);
+}
+.auth-logo h1 {
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+.auth-logo h1 span { color: var(--accent2); }
+.auth-logo p { color: var(--text3); font-size: 13px; font-family: var(--font-mono); margin-top: 6px; }
+
+.auth-card {
+  background: var(--bg1);
+  border: 1px solid var(--border2);
+  border-radius: 20px;
+  padding: 36px;
+  box-shadow: 0 40px 100px rgba(0,0,0,0.5), 0 0 0 1px rgba(108,99,255,0.05);
+  animation: fadeUp 0.5s ease 0.1s both;
+}
+
+.auth-tabs {
+  display: flex;
+  background: var(--bg2);
+  border-radius: 10px;
+  padding: 4px;
+  margin-bottom: 28px;
+}
+.auth-tab {
+  flex: 1; text-align: center;
+  padding: 9px;
+  border-radius: 8px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text3);
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.auth-tab.active {
+  background: var(--bg3);
+  color: var(--text);
+  border: 1px solid var(--border2);
+}
+
+.auth-form { display: none; }
+.auth-form.active { display: block; animation: fadeUp 0.3s ease; }
+
+.form-group { display: flex; flex-direction: column; gap: 7px; margin-bottom: 16px; }
+label { font-size: 11px; font-family: var(--font-mono); color: var(--text3); text-transform: uppercase; letter-spacing: 0.08em; }
+.input-wrap { position: relative; }
+.input-wrap .input-icon {
+  position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+  font-size: 16px; pointer-events: none;
+}
+.input-wrap input {
+  width: 100%;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px 12px 40px;
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 14px;
+  outline: none;
+  transition: all 0.2s;
+}
+.input-wrap input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(108,99,255,0.12); }
+.input-wrap input::placeholder { color: var(--text3); }
+
+.forgot-link {
+  display: block;
+  text-align: right;
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--accent2);
+  text-decoration: none;
+  margin-top: -8px;
+  margin-bottom: 16px;
+  cursor: pointer;
+}
+.forgot-link:hover { color: var(--accent); }
+
+.btn-auth {
+  width: 100%;
+  padding: 14px;
+  background: linear-gradient(135deg, var(--accent), #8b5cf6);
+  color: white;
+  border: none;
+  border-radius: 10px;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 6px 24px rgba(108,99,255,0.35);
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  letter-spacing: -0.01em;
+}
+.btn-auth:hover { transform: translateY(-1px); box-shadow: 0 10px 32px rgba(108,99,255,0.5); }
+.btn-auth:active { transform: translateY(0); }
+.btn-auth:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+
+.auth-divider { text-align: center; color: var(--text3); font-size: 12px; font-family: var(--font-mono); margin: 20px 0; position: relative; }
+.auth-divider::before, .auth-divider::after {
+  content: ''; position: absolute; top: 50%;
+  width: 40%; height: 1px; background: var(--border2);
+}
+.auth-divider::before { left: 0; }
+.auth-divider::after { right: 0; }
+
+.otp-section { display: none; }
+.otp-section.show { display: block; animation: fadeUp 0.3s ease; }
+
+.otp-inputs { display: flex; gap: 10px; justify-content: center; margin: 20px 0; }
+.otp-input {
+  width: 50px; height: 56px;
+  background: var(--bg2);
+  border: 1px solid var(--border2);
+  border-radius: 10px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+  outline: none;
+  transition: all 0.2s;
+}
+.otp-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(108,99,255,0.15); }
+
+.error-msg {
+  background: rgba(248,113,113,0.1);
+  border: 1px solid rgba(248,113,113,0.25);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--red);
+  margin-bottom: 16px;
+  display: none;
+}
+.error-msg.show { display: block; animation: fadeUp 0.3s ease; }
+
+.success-msg {
+  background: rgba(34,211,164,0.1);
+  border: 1px solid rgba(34,211,164,0.25);
+  border-radius: 8px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--green);
+  margin-bottom: 16px;
+  display: none;
+}
+.success-msg.show { display: block; animation: fadeUp 0.3s ease; }
+
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.loading-spinner {
+  width: 18px; height: 18px;
+  border: 2px solid rgba(255,255,255,0.3);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  display: none;
+}
+.loading-spinner.show { display: block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.role-select-wrap select {
+  width: 100%;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 14px;
+  outline: none;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.role-select-wrap select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(108,99,255,0.12); }
+</style>
+</head>
+<body>
+<div class="bg-grid"></div>
+<div class="bg-glow"></div>
+<div class="bg-glow2"></div>
+
+<div class="auth-container">
+  <div class="auth-logo">
+    <div class="logo-icon-wrap">📦</div>
+    <h1>Core<span>Inventory</span></h1>
+    <p>Warehouse Management System</p>
+  </div>
+
+  <div class="auth-card">
+    <!-- Login / Register Tabs -->
+    <div id="mainTabs">
+      <div class="auth-tabs">
+        <div class="auth-tab active" onclick="switchTab('login')">Sign In</div>
+        <div class="auth-tab" onclick="switchTab('register')">Register</div>
+      </div>
+
+      <!-- LOGIN -->
+      <div class="auth-form active" id="loginForm">
+        <div class="error-msg" id="loginError"></div>
+        <div class="form-group">
+          <label>Email Address</label>
+          <div class="input-wrap">
+            <span class="input-icon">✉️</span>
+            <input type="email" id="loginEmail" placeholder="you@company.com" autocomplete="email">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <div class="input-wrap">
+            <span class="input-icon">🔒</span>
+            <input type="password" id="loginPassword" placeholder="Your password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+          </div>
+        </div>
+        <a class="forgot-link" onclick="showForgot()">Forgot password?</a>
+        <button class="btn-auth" onclick="doLogin()" id="loginBtn">
+          <span>Sign In</span>
+          <div class="loading-spinner" id="loginSpinner"></div>
+        </button>
+      </div>
+
+      <!-- REGISTER -->
+      <div class="auth-form" id="registerForm">
+        <div class="error-msg" id="registerError"></div>
+        <div class="success-msg" id="registerSuccess"></div>
+        <div class="form-group">
+          <label>Full Name</label>
+          <div class="input-wrap">
+            <span class="input-icon">👤</span>
+            <input type="text" id="regName" placeholder="John Warehouse">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Email Address</label>
+          <div class="input-wrap">
+            <span class="input-icon">✉️</span>
+            <input type="email" id="regEmail" placeholder="you@company.com">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <div class="input-wrap">
+            <span class="input-icon">🔒</span>
+            <input type="password" id="regPassword" placeholder="Min 8 characters" onkeydown="if(event.key==='Enter')doRegister()">
+          </div>
+        </div>
+        <div class="form-group role-select-wrap">
+          <label>Role</label>
+          <select id="regRole">
+            <option value="staff">Warehouse Staff</option>
+            <option value="manager">Inventory Manager</option>
+            <option value="admin">Administrator</option>
+          </select>
+        </div>
+        <button class="btn-auth" onclick="doRegister()" id="registerBtn">
+          <span>Create Account</span>
+          <div class="loading-spinner" id="registerSpinner"></div>
+        </button>
+      </div>
+    </div>
+
+    <!-- FORGOT PASSWORD -->
+    <div class="otp-section" id="forgotSection">
+      <div style="text-align:center; margin-bottom:20px;">
+        <div style="font-size:36px; margin-bottom:12px;">🔑</div>
+        <h3 style="font-family:var(--font-display); font-weight:700; margin-bottom:6px;">Reset Password</h3>
+        <p style="color:var(--text3); font-size:13px;">Enter your email to receive a 6-digit OTP</p>
+      </div>
+      <div class="error-msg" id="otpError"></div>
+      <div class="success-msg" id="otpSuccess"></div>
+
+      <div id="forgotEmailStep">
+        <div class="form-group">
+          <label>Email Address</label>
+          <div class="input-wrap">
+            <span class="input-icon">✉️</span>
+            <input type="email" id="forgotEmail" placeholder="your@email.com">
+          </div>
+        </div>
+        <button class="btn-auth" onclick="sendOtp()" style="margin-bottom:12px;">Send OTP</button>
+        <button class="btn-auth" onclick="showLogin()" style="background: var(--bg2); color: var(--text2); box-shadow:none; border: 1px solid var(--border2);">← Back to Login</button>
+      </div>
+
+      <div id="forgotOtpStep" style="display:none;">
+        <div class="form-group">
+          <label>Enter 6-Digit OTP</label>
+          <div class="otp-inputs">
+            <input class="otp-input" maxlength="1" oninput="otpMove(this,0)">
+            <input class="otp-input" maxlength="1" oninput="otpMove(this,1)">
+            <input class="otp-input" maxlength="1" oninput="otpMove(this,2)">
+            <input class="otp-input" maxlength="1" oninput="otpMove(this,3)">
+            <input class="otp-input" maxlength="1" oninput="otpMove(this,4)">
+            <input class="otp-input" maxlength="1" oninput="otpMove(this,5)">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>New Password</label>
+          <div class="input-wrap">
+            <span class="input-icon">🔒</span>
+            <input type="password" id="newPassword" placeholder="New password">
+          </div>
+        </div>
+        <button class="btn-auth" onclick="resetPassword()" style="margin-bottom:12px;">Reset Password</button>
+        <button class="btn-auth" onclick="showLogin()" style="background: var(--bg2); color: var(--text2); box-shadow:none; border: 1px solid var(--border2);">← Back to Login</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = 'http://localhost:5000/api';
+
+function switchTab(tab) {
+  document.querySelectorAll('.auth-tab').forEach((t,i) => t.classList.toggle('active', (tab==='login'&&i===0)||(tab==='register'&&i===1)));
+  document.getElementById('loginForm').classList.toggle('active', tab==='login');
+  document.getElementById('registerForm').classList.toggle('active', tab==='register');
+}
+
+function showForgot() {
+  document.getElementById('mainTabs').style.display = 'none';
+  document.getElementById('forgotSection').classList.add('show');
+}
+function showLogin() {
+  document.getElementById('mainTabs').style.display = 'block';
+  document.getElementById('forgotSection').classList.remove('show');
+  document.getElementById('forgotEmailStep').style.display = 'block';
+  document.getElementById('forgotOtpStep').style.display = 'none';
+}
+
+function setLoading(btn, spinner, state) {
+  btn.disabled = state;
+  btn.querySelector('span').style.opacity = state ? '0' : '1';
+  spinner.classList.toggle('show', state);
+}
+
+function showErr(id, msg) {
+  const el = document.getElementById(id);
+  el.textContent = msg; el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 4000);
+}
+function showSuc(id, msg) {
+  const el = document.getElementById(id);
+  el.textContent = msg; el.classList.add('show');
+}
+
+async function doLogin() {
+  const email = document.getElementById('loginEmail').value.trim();
+  const password = document.getElementById('loginPassword').value;
+  if (!email || !password) return showErr('loginError', 'Please fill in all fields');
+  const btn = document.getElementById('loginBtn');
+  const spin = document.getElementById('loginSpinner');
+  setLoading(btn, spin, true);
+  try {
+    const res = await fetch(`${API}/auth/login`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email, password})
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Login failed');
+    localStorage.setItem('access_token', data.access_token);
+    localStorage.setItem('refresh_token', data.refresh_token);
+    localStorage.setItem('user', JSON.stringify(data.user));
+    window.location.href = '/dashboard';
+  } catch(e) {
+    showErr('loginError', e.message);
+    setLoading(btn, spin, false);
+  }
+}
+
+async function doRegister() {
+  const name = document.getElementById('regName').value.trim();
+  const email = document.getElementById('regEmail').value.trim();
+  const password = document.getElementById('regPassword').value;
+  const role = document.getElementById('regRole').value;
+  if (!name || !email || !password) return showErr('registerError', 'Please fill in all fields');
+  if (password.length < 6) return showErr('registerError', 'Password must be at least 6 characters');
+  const btn = document.getElementById('registerBtn');
+  const spin = document.getElementById('registerSpinner');
+  setLoading(btn, spin, true);
+  try {
+    const res = await fetch(`${API}/auth/register`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name, email, password, role})
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Registration failed');
+    localStorage.setItem('access_token', data.access_token);
+    localStorage.setItem('refresh_token', data.refresh_token);
+    localStorage.setItem('user', JSON.stringify(data.user));
+    showSuc('registerSuccess', '✅ Account created! Redirecting...');
+    setTimeout(() => window.location.href='/dashboard', 1000);
+  } catch(e) {
+    showErr('registerError', e.message);
+    setLoading(btn, spin, false);
+  }
+}
+
+async function sendOtp() {
+  const email = document.getElementById('forgotEmail').value.trim();
+  if (!email) return showErr('otpError', 'Enter your email first');
+
+  const btn = document.querySelector('#forgotEmailStep .btn-auth');
+  const originalText = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<div class="loading-spinner show"></div>';
+
+  try {
+    const res = await fetch(`${API}/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Server error');
+    showSuc('otpSuccess', '📬 OTP sent! Check your email inbox.');
+    document.getElementById('forgotEmailStep').style.display = 'none';
+    document.getElementById('forgotOtpStep').style.display = 'block';
+  } catch(e) {
+    showErr('otpError', '❌ ' + (e.message || 'Could not connect to server. Is Flask running?'));
+    btn.disabled = false;
+    btn.innerHTML = originalText;
+  }
+}
+
+function otpMove(el, idx) {
+  if (el.value.length === 1) {
+    const next = document.querySelectorAll('.otp-input')[idx+1];
+    if (next) next.focus();
+  }
+}
+
+async function resetPassword() {
+  const email = document.getElementById('forgotEmail').value.trim();
+  const otpInputs = document.querySelectorAll('.otp-input');
+  const otp = Array.from(otpInputs).map(i=>i.value).join('');
+  const newPassword = document.getElementById('newPassword').value;
+  if (otp.length < 6) return showErr('otpError', 'Enter complete OTP');
+  if (!newPassword) return showErr('otpError', 'Enter new password');
+  try {
+    const res = await fetch(`${API}/auth/reset-password`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email, otp, new_password: newPassword})
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    showSuc('otpSuccess', '✅ Password reset! Please login.');
+    setTimeout(showLogin, 2000);
+  } catch(e) { showErr('otpError', e.message); }
+}
+
+// Redirect if already logged in
+if (localStorage.getItem('access_token')) window.location.href = '/dashboard';
+</script>
+</body>
+</html>

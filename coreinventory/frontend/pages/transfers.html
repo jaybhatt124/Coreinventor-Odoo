@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Transfers — CoreInventory</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" href="/favicon.png">
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebarMount"></div>
+  <div class="main-content">
+    <div class="topbar">
+      <button class="topbar-btn menu-toggle" id="menuToggle">☰</button>
+      <span class="topbar-title">Internal Transfers</span>
+      <div class="topbar-search"><span>🔍</span><input type="text" id="searchInput" placeholder="Search transfers..." oninput="filterTable()"></div>
+      <button class="topbar-btn" onclick="load()">↻</button>
+    </div>
+    <div class="page">
+      <div class="page-header">
+        <div><h1 class="page-title">🔄 Internal Transfers</h1><p class="page-subtitle">Move stock between warehouses and locations</p></div>
+        <div class="page-actions"><button class="btn btn-primary" onclick="openModal()">➕ New Transfer</button></div>
+      </div>
+      <div class="table-wrap">
+        <div class="table-toolbar">
+          <span class="table-toolbar-title">All Transfers</span>
+          <select class="filter-select" id="statusFilter" onchange="load()">
+            <option value="">All Status</option><option value="draft">Draft</option><option value="done">Done</option><option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead><tr><th>Reference</th><th>From</th><th>To</th><th>Items</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead>
+            <tbody id="tableBody"><tr><td colspan="7"><div class="empty-state"><div class="loading-spinner" style="margin:0 auto;"></div></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="createModal">
+  <div class="modal" style="max-width:720px;">
+    <div class="modal-header"><span class="modal-title">New Internal Transfer</span><button class="modal-close" onclick="closeModal('createModal')">✕</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group"><label>From Warehouse</label><select id="fFromWh" onchange="updateLocs()"><option value="">Select</option></select></div>
+        <div class="form-group"><label>To Warehouse</label><select id="fToWh" onchange="updateLocs()"><option value="">Select</option></select></div>
+        <div class="form-group full"><label>Notes</label><textarea id="fNotes" placeholder="Reason for transfer..."></textarea></div>
+      </div>
+      <div class="lines-section">
+        <div class="lines-section-header"><span class="lines-section-title">📦 Items to Transfer</span><button class="btn btn-secondary btn-sm" onclick="addLine()">➕ Add Item</button></div>
+        <div id="linesContainer"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('createModal')">Cancel</button>
+      <button class="btn btn-primary" onclick="save()">💾 Create Transfer</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+<script src="/js/sidebar.js"></script><script src="/js/api.js"></script>
+<script>
+requireAuth();
+document.getElementById('sidebarMount').innerHTML = getSidebarHTML('transfers');
+initSidebar();
+
+var allData = [], products = [], warehouses = [];
+
+async function init() {
+  try {
+    var res = await Promise.all([apiFetch('/products').catch(function(){return[];}), apiFetch('/warehouses').catch(function(){return[];})]);
+    products = res[0]; warehouses = res[1];
+    var opts = warehouses.map(function(w){return '<option value="'+w.id+'">'+w.name+'</option>';}).join('');
+    document.getElementById('fFromWh').innerHTML = '<option value="">Select</option>' + opts;
+    document.getElementById('fToWh').innerHTML = '<option value="">Select</option>' + opts;
+  } catch(e) {}
+  load();
+}
+
+async function load() {
+  var status = document.getElementById('statusFilter').value;
+  try {
+    allData = await apiFetch('/transfers' + (status ? '?status='+status : ''));
+    render(allData);
+  } catch(e) {
+    document.getElementById('tableBody').innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Failed to load: ' + e.message + '</div></div></td></tr>';
+  }
+}
+
+function filterTable() {
+  var q = document.getElementById('searchInput').value.toLowerCase();
+  render(allData.filter(function(t){return t.reference_no.toLowerCase().includes(q);}));
+}
+
+function render(data) {
+  var tbody = document.getElementById('tableBody');
+  if (!data.length) { tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><div class="empty-icon">🔄</div><div class="empty-title">No transfers found</div></div></td></tr>'; return; }
+  tbody.innerHTML = data.map(function(t) {
+    var actions = '<button class="btn btn-secondary btn-sm" onclick="viewDetail('+t.id+')">👁️ View</button> ';
+    if (t.status !== 'done' && t.status !== 'cancelled' && isManager()) {
+      actions += '<button class="btn btn-success btn-sm" onclick="validateTrf('+t.id+',\''+t.reference_no+'\')">✅ Execute</button>';
+    }
+    return '<tr>' +
+      '<td><span style="font-family:var(--font-mono);font-size:13px;color:var(--accent2);">'+t.reference_no+'</span></td>' +
+      '<td style="color:var(--text3);">'+(t.from_warehouse||'—')+'</td>' +
+      '<td style="color:var(--text3);">'+(t.to_warehouse||'—')+'</td>' +
+      '<td style="font-family:var(--font-mono);">'+(t.line_count||0)+' items</td>' +
+      '<td>'+statusBadge(t.status)+'</td>' +
+      '<td style="color:var(--text3);font-size:13px;">'+formatDate(t.created_at)+'</td>' +
+      '<td><div style="display:flex;gap:6px;">'+actions+'</div></td></tr>';
+  }).join('');
+}
+
+function openModal() {
+  document.getElementById('fNotes').value = '';
+  document.getElementById('linesContainer').innerHTML = '';
+  addLine();
+  document.getElementById('createModal').classList.add('open');
+}
+
+function getFromLocs() { var w = warehouses.find(function(x){return x.id==document.getElementById('fFromWh').value;}); return w ? w.locations : []; }
+function getToLocs()   { var w = warehouses.find(function(x){return x.id==document.getElementById('fToWh').value;});   return w ? w.locations : []; }
+
+function addLine() {
+  var fromLocs = getFromLocs(), toLocs = getToLocs();
+  var div = document.createElement('div'); div.className = 'line-item';
+  div.style.gridTemplateColumns = '1fr 1fr 1fr 90px 36px';
+  div.innerHTML =
+    '<select><option value="">Product</option>' + products.map(function(p){return '<option value="'+p.id+'">'+p.name+'</option>';}).join('') + '</select>' +
+    '<select class="from-loc">' + (fromLocs.length ? fromLocs.map(function(l){return '<option value="'+l.id+'">'+l.name+'</option>';}).join('') : '<option value="">Select From WH</option>') + '</select>' +
+    '<select class="to-loc">' + (toLocs.length ? toLocs.map(function(l){return '<option value="'+l.id+'">'+l.name+'</option>';}).join('') : '<option value="">Select To WH</option>') + '</select>' +
+    '<input type="number" placeholder="Qty" min="0" class="line-qty">' +
+    '<button class="btn btn-danger btn-icon" onclick="this.parentElement.remove()">✕</button>';
+  document.getElementById('linesContainer').appendChild(div);
+}
+
+function updateLocs() {
+  var fromLocs = getFromLocs(), toLocs = getToLocs();
+  document.querySelectorAll('.from-loc').forEach(function(s){ s.innerHTML = fromLocs.map(function(l){return '<option value="'+l.id+'">'+l.name+'</option>';}).join('') || '<option value="">No locations</option>'; });
+  document.querySelectorAll('.to-loc').forEach(function(s){ s.innerHTML = toLocs.map(function(l){return '<option value="'+l.id+'">'+l.name+'</option>';}).join('') || '<option value="">No locations</option>'; });
+}
+
+async function save() {
+  var lines = [];
+  document.querySelectorAll('.line-item').forEach(function(li) {
+    var sels = li.querySelectorAll('select'); var qty = li.querySelector('.line-qty');
+    if (sels[0] && sels[0].value) lines.push({product_id:sels[0].value, from_location_id:sels[1]?sels[1].value:null, to_location_id:sels[2]?sels[2].value:null, qty:parseFloat(qty.value)||0});
+  });
+  if (!lines.length) return showToast('Add at least one item', 'warning');
+  try {
+    await apiFetch('/transfers', {method:'POST', body:JSON.stringify({from_warehouse_id:document.getElementById('fFromWh').value, to_warehouse_id:document.getElementById('fToWh').value, notes:document.getElementById('fNotes').value, lines:lines})});
+    showToast('Transfer created ✅', 'success'); closeModal('createModal'); load();
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+async function viewDetail(id) {
+  try {
+    var t = allData.find(function(x){return x.id==id;});
+    if (!t) return;
+    showToast('Reference: ' + t.reference_no + ' | Status: ' + t.status, 'info');
+  } catch(e) {}
+}
+
+async function validateTrf(id, ref) {
+  if (!confirm('Execute transfer ' + ref + '? Stock will be moved between locations.')) return;
+  try {
+    await apiFetch('/transfers/' + id + '/validate', {method:'POST'});
+    showToast('✅ Transfer executed! Stock moved.', 'success'); load();
+  } catch(e) { showToast(e.message, 'error'); }
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)m.classList.remove('open');});});
+init();
+</script>
+</body>
+</html>

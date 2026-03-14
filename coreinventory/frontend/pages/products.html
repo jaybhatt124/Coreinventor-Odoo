@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Products — CoreInventory</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" href="/favicon.png">
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebarMount"></div>
+  <div class="main-content">
+    <div class="topbar">
+      <button class="topbar-btn menu-toggle" id="menuToggle">☰</button>
+      <span class="topbar-title">Products</span>
+      <div class="topbar-search"><span>🔍</span><input type="text" id="globalSearch" placeholder="Search SKU, name..." oninput="filterTable()"></div>
+      <button class="topbar-btn" onclick="loadProducts()">↻</button>
+    </div>
+    <div class="page">
+      <div class="page-header">
+        <div><h1 class="page-title">Product Catalog</h1><p class="page-subtitle" id="productCount">Loading...</p></div>
+        <div class="page-actions" id="pageActions"></div>
+      </div>
+      <div class="table-wrap">
+        <div class="table-toolbar">
+          <span class="table-toolbar-title">All Products</span>
+          <div class="search-box"><span>🔍</span><input type="text" id="tableSearch" placeholder="Search..." oninput="filterTable()"></div>
+          <select class="filter-select" id="catFilter" onchange="loadProducts()"><option value="">All Categories</option></select>
+          <select class="filter-select" id="stockFilter" onchange="loadProducts()"><option value="">All Stock</option><option value="1">Low / Out of Stock</option></select>
+        </div>
+        <div style="overflow-x:auto;">
+          <table class="data-table">
+            <thead><tr><th>Product Name</th><th>SKU</th><th>Category</th><th>UOM</th><th>Total Stock</th><th>Min Stock</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody id="productTableBody"><tr><td colspan="8"><div class="empty-state"><div class="loading-spinner" style="margin:0 auto;"></div></div></td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="productModal">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title" id="modalTitle">Add Product</span><button class="modal-close" onclick="closeModal('productModal')">✕</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="editProductId">
+      <div class="form-grid">
+        <div class="form-group"><label>Product Name *</label><input type="text" id="pName" placeholder="e.g. Steel Rod 12mm"></div>
+        <div class="form-group"><label>SKU / Code *</label><input type="text" id="pSku" placeholder="e.g. STL-ROD-12"></div>
+        <div class="form-group"><label>Category</label><select id="pCategory"><option value="">Select Category</option></select></div>
+        <div class="form-group"><label>Unit of Measure</label>
+          <select id="pUom"><option value="pcs">Pieces (pcs)</option><option value="kg">Kilogram (kg)</option><option value="g">Gram (g)</option><option value="ltr">Litre (ltr)</option><option value="m">Meter (m)</option><option value="box">Box</option><option value="roll">Roll</option><option value="set">Set</option></select>
+        </div>
+        <div class="form-group"><label>Minimum Stock</label><input type="number" id="pMinStock" placeholder="0" min="0"></div>
+        <div class="form-group"><label>Reorder Quantity</label><input type="number" id="pReorderQty" placeholder="0" min="0"></div>
+        <div class="form-group" id="initialStockGroup"><label>Initial Stock Qty</label><input type="number" id="pInitialStock" placeholder="0" min="0"></div>
+        <div class="form-group" id="initialLocationGroup"><label>Initial Location</label><select id="pInitialLocation"><option value="">Select Location</option></select></div>
+        <div class="form-group full"><label>Description</label><textarea id="pDescription" placeholder="Product description..."></textarea></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('productModal')">Cancel</button>
+      <button class="btn btn-primary" id="saveProductBtn" onclick="saveProduct()">Save Product</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="stockModal">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title" id="stockModalTitle">Stock by Location</span><button class="modal-close" onclick="closeModal('stockModal')">✕</button></div>
+    <div class="modal-body" id="stockModalBody"></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="categoryModal">
+  <div class="modal" style="max-width:420px;">
+    <div class="modal-header"><span class="modal-title">Product Categories</span><button class="modal-close" onclick="closeModal('categoryModal')">✕</button></div>
+    <div class="modal-body">
+      <div class="form-grid" style="margin-bottom:16px;"><div class="form-group"><label>Category Name</label><input type="text" id="catName" placeholder="e.g. Raw Materials"></div></div>
+      <button class="btn btn-primary btn-sm" onclick="addCategory()">Add Category</button>
+      <div style="margin-top:18px;" id="categoryList"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toastContainer"></div>
+<script src="/js/sidebar.js"></script><script src="/js/api.js"></script>
+<script>
+requireAuth();
+document.getElementById('sidebarMount').innerHTML = getSidebarHTML('products');
+initSidebar();
+
+var allProducts = [];
+
+function setupPageActions() {
+  var el = document.getElementById('pageActions');
+  el.innerHTML = '';
+  if (isManager()) el.innerHTML += '<button class="btn btn-secondary" onclick="openCategoryModal()">🏷️ Categories</button> ';
+  if (isManager()) el.innerHTML += '<button class="btn btn-primary" onclick="openProductModal()">➕ Add Product</button>';
+}
+
+async function loadCategories() {
+  try {
+    var cats = await apiFetch('/products/categories');
+    var catFilter = document.getElementById('catFilter');
+    catFilter.innerHTML = '<option value="">All Categories</option>' + cats.map(function(c){return '<option value="'+c.id+'">'+c.name+'</option>';}).join('');
+    var pCat = document.getElementById('pCategory');
+    if (pCat) pCat.innerHTML = '<option value="">Select Category</option>' + cats.map(function(c){return '<option value="'+c.id+'">'+c.name+'</option>';}).join('');
+    return cats;
+  } catch(e) { return []; }
+}
+
+async function loadLocations() {
+  try {
+    var whs = await apiFetch('/warehouses');
+    var sel = document.getElementById('pInitialLocation');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">Select Location</option>';
+    whs.forEach(function(w){ w.locations.forEach(function(l){ sel.innerHTML += '<option value="'+l.id+'">'+w.name+' → '+l.name+'</option>'; }); });
+  } catch(e) {}
+}
+
+async function loadProducts() {
+  var cat = document.getElementById('catFilter').value;
+  var low = document.getElementById('stockFilter').value;
+  var url = '/products';
+  var params = [];
+  if (cat) params.push('category_id='+cat);
+  if (low) params.push('low_stock='+low);
+  if (params.length) url += '?' + params.join('&');
+  try {
+    allProducts = await apiFetch(url);
+    document.getElementById('productCount').textContent = allProducts.length + ' products found';
+    renderTable(allProducts);
+  } catch(e) {
+    document.getElementById('productTableBody').innerHTML = '<tr><td colspan="8"><div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Failed to load: '+e.message+'</div></div></td></tr>';
+  }
+}
+
+function filterTable() {
+  var search = (document.getElementById('tableSearch').value || document.getElementById('globalSearch').value).toLowerCase();
+  renderTable(allProducts.filter(function(p){ return p.name.toLowerCase().includes(search) || p.sku.toLowerCase().includes(search); }));
+}
+
+function renderTable(products) {
+  var tbody = document.getElementById('productTableBody');
+  if (!products.length) {
+    tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><div class="empty-icon">📦</div><div class="empty-title">No products found</div><div class="empty-text">Add your first product to get started</div></div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = products.map(function(p) {
+    var pct = Math.min(100, (p.total_stock / Math.max(p.min_stock * 2, 1)) * 100);
+    var barColor = p.total_stock <= 0 ? 'var(--red)' : p.total_stock <= p.min_stock ? 'var(--amber)' : 'var(--green)';
+    var actions = '<button class="btn btn-secondary btn-sm" onclick="viewStock('+p.id+',\''+p.name.replace(/'/g,"\\'")+'\')">📍 Stock</button> ';
+    if (isManager()) actions += '<button class="btn btn-secondary btn-sm" onclick="editProduct('+p.id+')">✏️</button> ';
+    if (isAdmin()) actions += '<button class="btn btn-danger btn-sm" onclick="deleteProduct('+p.id+',\''+p.name.replace(/'/g,"\\'")+'\')">🗑️</button>';
+    return '<tr>' +
+      '<td><div style="font-weight:600;">'+p.name+'</div><div style="font-size:12px;color:var(--text3);margin-top:2px;">'+(p.description||'')+'</div></td>' +
+      '<td><span class="sku-chip">'+p.sku+'</span></td>' +
+      '<td style="color:var(--text3);">'+(p.category_name||'—')+'</td>' +
+      '<td style="font-family:var(--font-mono);font-size:12px;">'+p.uom+'</td>' +
+      '<td><div class="stock-bar-wrap"><div class="stock-bar"><div class="stock-bar-fill" style="width:'+pct+'%;background:'+barColor+';"></div></div><span class="stock-val">'+formatNum(p.total_stock)+' '+p.uom+'</span></div></td>' +
+      '<td style="font-family:var(--font-mono);font-size:12px;color:var(--text3);">'+formatNum(p.min_stock)+'</td>' +
+      '<td>'+stockBadge(p.total_stock, p.min_stock)+'</td>' +
+      '<td><div style="display:flex;gap:6px;flex-wrap:wrap;">'+actions+'</div></td></tr>';
+  }).join('');
+}
+
+async function openProductModal(product) {
+  await Promise.all([loadCategories(), loadLocations()]);
+  document.getElementById('editProductId').value = product ? product.id : '';
+  document.getElementById('modalTitle').textContent = product ? 'Edit Product' : 'Add Product';
+  document.getElementById('pName').value = product ? product.name : '';
+  document.getElementById('pSku').value = product ? product.sku : '';
+  document.getElementById('pCategory').value = product ? (product.category_id||'') : '';
+  document.getElementById('pUom').value = product ? product.uom : 'pcs';
+  document.getElementById('pMinStock').value = product ? product.min_stock : '';
+  document.getElementById('pReorderQty').value = product ? product.reorder_qty : '';
+  document.getElementById('pDescription').value = product ? (product.description||'') : '';
+  document.getElementById('initialStockGroup').style.display = product ? 'none' : '';
+  document.getElementById('initialLocationGroup').style.display = product ? 'none' : '';
+  document.getElementById('productModal').classList.add('open');
+}
+
+async function editProduct(id) {
+  try {
+    var p = await apiFetch('/products/' + id);
+    openProductModal(p);
+  } catch(e) { showToast('Failed to load product', 'error'); }
+}
+
+async function saveProduct() {
+  var id = document.getElementById('editProductId').value;
+  var payload = {
+    name: document.getElementById('pName').value.trim(),
+    sku: document.getElementById('pSku').value.trim(),
+    category_id: document.getElementById('pCategory').value || null,
+    uom: document.getElementById('pUom').value,
+    min_stock: parseFloat(document.getElementById('pMinStock').value)||0,
+    reorder_qty: parseFloat(document.getElementById('pReorderQty').value)||0,
+    description: document.getElementById('pDescription').value,
+    initial_stock: parseFloat(document.getElementById('pInitialStock').value)||0,
+    location_id: document.getElementById('pInitialLocation').value || null
+  };
+  if (!payload.name || !payload.sku) return showToast('Name and SKU are required', 'warning');
+  var btn = document.getElementById('saveProductBtn');
+  btn.disabled = true; btn.textContent = 'Saving...';
+  try {
+    if (id) { await apiFetch('/products/'+id, {method:'PUT', body:JSON.stringify(payload)}); showToast('Product updated ✅','success'); }
+    else { await apiFetch('/products', {method:'POST', body:JSON.stringify(payload)}); showToast('Product created ✅','success'); }
+    closeModal('productModal'); loadProducts();
+  } catch(e) { showToast(e.message,'error'); }
+  btn.disabled = false; btn.textContent = 'Save Product';
+}
+
+async function deleteProduct(id, name) {
+  if (!confirm('Delete "'+name+'"? This will deactivate the product.')) return;
+  try { await apiFetch('/products/'+id,{method:'DELETE'}); showToast('Product removed','success'); loadProducts(); }
+  catch(e) { showToast(e.message,'error'); }
+}
+
+async function viewStock(id, name) {
+  document.getElementById('stockModalTitle').textContent = '📍 ' + name + ' — Stock by Location';
+  document.getElementById('stockModalBody').innerHTML = '<div class="empty-state"><div class="loading-spinner" style="margin:0 auto;"></div></div>';
+  document.getElementById('stockModal').classList.add('open');
+  try {
+    var p = await apiFetch('/products/' + id);
+    var locs = p.stock_by_location || [];
+    if (!locs.length) { document.getElementById('stockModalBody').innerHTML = '<div class="empty-state"><div class="empty-icon">📦</div><div class="empty-title">No stock in any location</div></div>'; return; }
+    document.getElementById('stockModalBody').innerHTML =
+      '<table class="data-table"><thead><tr><th>Warehouse</th><th>Location</th><th>Quantity</th></tr></thead><tbody>' +
+      locs.map(function(l){return '<tr><td>'+l.warehouse_name+'</td><td>'+l.location_name+'</td><td style="font-family:var(--font-mono);font-weight:600;color:var(--green);">'+formatNum(l.quantity)+' '+p.uom+'</td></tr>';}).join('') +
+      '</tbody></table>' +
+      '<div style="margin-top:16px;padding:14px;background:var(--bg2);border-radius:10px;display:flex;justify-content:space-between;align-items:center;">' +
+      '<span style="font-family:var(--font-mono);font-size:12px;color:var(--text3);">TOTAL STOCK</span>' +
+      '<span style="font-family:var(--font-display);font-size:1.4rem;font-weight:800;color:var(--green);">'+formatNum(p.total_stock)+' '+p.uom+'</span></div>';
+  } catch(e) { showToast('Failed to load stock','error'); }
+}
+
+async function openCategoryModal() {
+  document.getElementById('categoryModal').classList.add('open');
+  var cats = await apiFetch('/products/categories').catch(function(){return[];});
+  document.getElementById('categoryList').innerHTML = cats.map(function(c){
+    return '<div style="display:flex;align-items:center;justify-content:space-between;padding:10px;background:var(--bg2);border-radius:8px;margin-bottom:6px;"><span>'+c.name+'</span></div>';
+  }).join('') || '<div style="color:var(--text3);font-size:13px;">No categories yet</div>';
+}
+
+async function addCategory() {
+  var name = document.getElementById('catName').value.trim();
+  if (!name) return;
+  try {
+    await apiFetch('/products/categories',{method:'POST',body:JSON.stringify({name:name})});
+    document.getElementById('catName').value = '';
+    showToast('Category added','success'); openCategoryModal(); loadCategories();
+  } catch(e) { showToast(e.message,'error'); }
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)m.classList.remove('open');});});
+
+setupPageActions();
+loadCategories().then(loadProducts);
+</script>
+</body>
+</html>

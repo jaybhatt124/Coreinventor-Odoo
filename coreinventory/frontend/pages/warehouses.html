@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Warehouses — CoreInventory</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" href="/favicon.png">
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebarMount"></div>
+  <div class="main-content">
+    <div class="topbar">
+      <button class="topbar-btn menu-toggle" id="menuToggle">☰</button>
+      <span class="topbar-title">Warehouses</span>
+      <button class="topbar-btn" onclick="load()">↻</button>
+    </div>
+    <div class="page">
+      <div class="page-header">
+        <div><h1 class="page-title">🏭 Warehouses</h1><p class="page-subtitle">Manage warehouse locations and storage racks</p></div>
+        <div class="page-actions" id="pageActions"></div>
+      </div>
+      <div id="warehouseGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;"></div>
+    </div>
+  </div>
+</div>
+<div class="modal-overlay" id="createModal">
+  <div class="modal" style="max-width:500px;">
+    <div class="modal-header"><span class="modal-title">New Warehouse</span><button class="modal-close" onclick="closeModal('createModal')">✕</button></div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group full"><label>Warehouse Name *</label><input type="text" id="fName" placeholder="e.g. Main Warehouse"></div>
+        <div class="form-group full"><label>Address</label><textarea id="fAddress" placeholder="Full address..."></textarea></div>
+      </div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-secondary" onclick="closeModal('createModal')">Cancel</button><button class="btn btn-primary" onclick="save()">Save</button></div>
+  </div>
+</div>
+<div class="modal-overlay" id="locModal">
+  <div class="modal" style="max-width:400px;">
+    <div class="modal-header"><span class="modal-title" id="locModalTitle">Add Location</span><button class="modal-close" onclick="closeModal('locModal')">✕</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="locWhId">
+      <div class="form-group"><label>Location Name *</label><input type="text" id="locName" placeholder="e.g. Rack A, Bin 3"></div>
+      <div class="form-group"><label>Description</label><input type="text" id="locDesc" placeholder="Optional"></div>
+    </div>
+    <div class="modal-footer"><button class="btn btn-secondary" onclick="closeModal('locModal')">Cancel</button><button class="btn btn-primary" onclick="addLoc()">Add Location</button></div>
+  </div>
+</div>
+<div class="toast-container" id="toastContainer"></div>
+<script src="/js/sidebar.js"></script><script src="/js/api.js"></script>
+<script>
+requireAuth();
+document.getElementById('sidebarMount').innerHTML = getSidebarHTML('warehouses');
+initSidebar();
+
+function setupActions() {
+  var el = document.getElementById('pageActions');
+  if (isAdmin()) el.innerHTML = '<button class="btn btn-primary" onclick="openModal()">➕ New Warehouse</button>';
+}
+
+async function load() {
+  try {
+    var whs = await apiFetch('/warehouses');
+    var grid = document.getElementById('warehouseGrid');
+    if (!whs.length) { grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="empty-icon">🏭</div><div class="empty-title">No warehouses yet</div></div>'; return; }
+    grid.innerHTML = whs.map(function(w) {
+      var locsHtml = w.locations.length ?
+        w.locations.map(function(l){return '<div style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bg2);border-radius:8px;margin-bottom:4px;"><span style="color:var(--accent);">📍</span><span style="font-size:13px;flex:1;">'+l.name+'</span>'+(l.description?'<span style="font-size:11px;color:var(--text3);">'+l.description+'</span>':'')+'</div>';}).join('')
+        : '<div style="font-size:13px;color:var(--text3);font-family:var(--font-mono);padding:8px;">No locations yet</div>';
+      var actions = '<button class="btn btn-secondary btn-sm" onclick="openLocModal('+w.id+',\''+w.name+'\')">➕ Location</button>';
+      if (isAdmin()) actions += ' <button class="btn btn-danger btn-sm" onclick="deleteWh('+w.id+',\''+w.name+'\')">🗑️</button>';
+      return '<div class="card" style="animation:fadeUp 0.3s ease;">' +
+        '<div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:16px;">' +
+        '<div><div style="font-family:var(--font-display);font-size:1.1rem;font-weight:700;">'+w.name+'</div>' +
+        '<div style="font-size:12px;color:var(--text3);margin-top:4px;">'+(w.address||'No address')+'</div></div>' +
+        '<div style="display:flex;gap:6px;">'+actions+'</div></div>' +
+        '<div style="font-family:var(--font-mono);font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px;">Locations ('+w.locations.length+')</div>' +
+        locsHtml + '</div>';
+    }).join('');
+  } catch(e) { showToast('Error loading: '+e.message, 'error'); }
+}
+
+function openModal() {
+  document.getElementById('fName').value = '';
+  document.getElementById('fAddress').value = '';
+  document.getElementById('createModal').classList.add('open');
+}
+
+async function save() {
+  var name = document.getElementById('fName').value.trim();
+  if (!name) return showToast('Name required', 'warning');
+  try {
+    await apiFetch('/warehouses',{method:'POST',body:JSON.stringify({name:name,address:document.getElementById('fAddress').value})});
+    showToast('Warehouse created','success'); closeModal('createModal'); load();
+  } catch(e) { showToast(e.message,'error'); }
+}
+
+function openLocModal(whId, whName) {
+  document.getElementById('locWhId').value = whId;
+  document.getElementById('locModalTitle').textContent = 'Add Location — ' + whName;
+  document.getElementById('locName').value = '';
+  document.getElementById('locDesc').value = '';
+  document.getElementById('locModal').classList.add('open');
+}
+
+async function addLoc() {
+  var whId = document.getElementById('locWhId').value;
+  var name = document.getElementById('locName').value.trim();
+  if (!name) return showToast('Location name required','warning');
+  try {
+    await apiFetch('/warehouses/'+whId+'/locations',{method:'POST',body:JSON.stringify({name:name,description:document.getElementById('locDesc').value})});
+    showToast('Location added','success'); closeModal('locModal'); load();
+  } catch(e) { showToast(e.message,'error'); }
+}
+
+async function deleteWh(id, name) {
+  if (!confirm('Remove warehouse "'+name+'"?')) return;
+  try { await apiFetch('/warehouses/'+id,{method:'DELETE'}); showToast('Removed','success'); load(); }
+  catch(e) { showToast(e.message,'error'); }
+}
+
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-overlay').forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)m.classList.remove('open');});});
+setupActions(); load();
+</script>
+</body>
+</html>

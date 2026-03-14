@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dashboard — CoreInventory</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&family=Outfit:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/css/style.css">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" href="/favicon.png">
+</head>
+<body>
+<div class="app-layout">
+  <div id="sidebarMount"></div>
+
+  <div class="main-content">
+    <div class="topbar">
+      <button class="topbar-btn menu-toggle" id="menuToggle">☰</button>
+      <span class="topbar-title">Dashboard</span>
+      <div class="topbar-search">
+        <span>🔍</span>
+        <input type="text" placeholder="Quick search...">
+      </div>
+      <button class="topbar-btn" title="Notifications" onclick="window.location.href='/receipts'">🔔</button>
+      <button class="topbar-btn" title="Refresh" onclick="loadDashboard()">↻</button>
+    </div>
+
+    <div class="page">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Overview</h1>
+          <p class="page-subtitle" id="dashDate">Loading...</p>
+        </div>
+        <div class="page-actions">
+          <a href="/receipts" class="btn btn-secondary">📥 New Receipt</a>
+          <a href="/deliveries" class="btn btn-primary">📤 New Delivery</a>
+        </div>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="kpi-grid" id="kpiGrid">
+        <div class="kpi-card" style="--kpi-color: var(--accent);">
+          <div class="kpi-icon">📦</div>
+          <div class="kpi-value skeleton" id="kpiProducts" style="height:2rem; width:60px;">&nbsp;</div>
+          <div class="kpi-label">Total Products</div>
+          <div class="kpi-change">Active SKUs in system</div>
+        </div>
+        <div class="kpi-card" style="--kpi-color: var(--red);">
+          <div class="kpi-icon">⚠️</div>
+          <div class="kpi-value skeleton" id="kpiLowStock" style="height:2rem; width:40px;">&nbsp;</div>
+          <div class="kpi-label">Low / Out of Stock</div>
+          <div class="kpi-change">Needs attention</div>
+        </div>
+        <div class="kpi-card" style="--kpi-color: var(--amber);">
+          <div class="kpi-icon">📥</div>
+          <div class="kpi-value skeleton" id="kpiReceipts" style="height:2rem; width:40px;">&nbsp;</div>
+          <div class="kpi-label">Pending Receipts</div>
+          <div class="kpi-change">Awaiting validation</div>
+        </div>
+        <div class="kpi-card" style="--kpi-color: var(--accent3);">
+          <div class="kpi-icon">📤</div>
+          <div class="kpi-value skeleton" id="kpiDeliveries" style="height:2rem; width:40px;">&nbsp;</div>
+          <div class="kpi-label">Pending Deliveries</div>
+          <div class="kpi-change">Awaiting dispatch</div>
+        </div>
+        <div class="kpi-card" style="--kpi-color: var(--green);">
+          <div class="kpi-icon">🔄</div>
+          <div class="kpi-value skeleton" id="kpiTransfers" style="height:2rem; width:40px;">&nbsp;</div>
+          <div class="kpi-label">Transfers Scheduled</div>
+          <div class="kpi-change">Internal movements</div>
+        </div>
+      </div>
+
+      <!-- Charts + Activity -->
+      <div class="section-grid" style="margin-bottom:24px;">
+        <div class="chart-box">
+          <div class="chart-title">📊 Stock Movement (Last 7 Days)</div>
+          <div class="mini-bar" id="movementChart">
+            <div class="mini-bar-col"><div class="mini-bar-bar" style="height:40px;"></div><div class="mini-bar-label">Mon</div></div>
+            <div class="mini-bar-col"><div class="mini-bar-bar active" style="height:65px;"></div><div class="mini-bar-label">Tue</div></div>
+            <div class="mini-bar-col"><div class="mini-bar-bar" style="height:30px;"></div><div class="mini-bar-label">Wed</div></div>
+            <div class="mini-bar-col"><div class="mini-bar-bar active" style="height:80px;"></div><div class="mini-bar-label">Thu</div></div>
+            <div class="mini-bar-col"><div class="mini-bar-bar" style="height:50px;"></div><div class="mini-bar-label">Fri</div></div>
+            <div class="mini-bar-col"><div class="mini-bar-bar active" style="height:70px;"></div><div class="mini-bar-label">Sat</div></div>
+            <div class="mini-bar-col"><div class="mini-bar-bar" style="height:35px;"></div><div class="mini-bar-label">Sun</div></div>
+          </div>
+          <div style="display:flex; gap:16px; margin-top:16px; font-size:12px; font-family:var(--font-mono); color:var(--text3);">
+            <span><span style="color:var(--accent);">■</span> Receipts</span>
+            <span><span style="color:var(--accent3);">■</span> Deliveries</span>
+          </div>
+        </div>
+
+        <div class="chart-box">
+          <div class="chart-title">🕐 Recent Activity</div>
+          <div id="activityFeed">
+            <div class="activity-item"><div class="activity-dot"></div><div class="activity-content"><div class="activity-text skeleton" style="height:14px; width:80%; margin-bottom:6px;"></div><div class="activity-text skeleton" style="height:10px; width:40%;"></div></div></div>
+            <div class="activity-item"><div class="activity-dot"></div><div class="activity-content"><div class="activity-text skeleton" style="height:14px; width:70%; margin-bottom:6px;"></div><div class="activity-text skeleton" style="height:10px; width:35%;"></div></div></div>
+            <div class="activity-item"><div class="activity-dot"></div><div class="activity-content"><div class="activity-text skeleton" style="height:14px; width:85%; margin-bottom:6px;"></div><div class="activity-text skeleton" style="height:10px; width:45%;"></div></div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Low Stock Alert + Quick Links -->
+      <div class="section-grid">
+        <div class="table-wrap">
+          <div class="table-toolbar">
+            <span class="table-toolbar-title">⚠️ Low Stock Alerts</span>
+            <a href="/products?filter=low_stock" class="btn btn-secondary btn-sm">View All</a>
+          </div>
+          <div id="lowStockTable">
+            <div class="empty-state"><div class="loading-spinner" style="margin:0 auto;"></div></div>
+          </div>
+        </div>
+
+        <div class="chart-box">
+          <div class="chart-title">⚡ Quick Actions</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+            <a href="/receipts" class="btn btn-secondary" style="flex-direction:column; align-items:center; gap:6px; padding:16px; text-align:center;">
+              <span style="font-size:24px;">📥</span>
+              <span style="font-size:12px;">New Receipt</span>
+            </a>
+            <a href="/deliveries" class="btn btn-secondary" style="flex-direction:column; align-items:center; gap:6px; padding:16px; text-align:center;">
+              <span style="font-size:24px;">📤</span>
+              <span style="font-size:12px;">New Delivery</span>
+            </a>
+            <a href="/transfers" class="btn btn-secondary" style="flex-direction:column; align-items:center; gap:6px; padding:16px; text-align:center;">
+              <span style="font-size:24px;">🔄</span>
+              <span style="font-size:12px;">New Transfer</span>
+            </a>
+            <a href="/adjustments" class="btn btn-secondary" style="flex-direction:column; align-items:center; gap:6px; padding:16px; text-align:center;">
+              <span style="font-size:24px;">⚖️</span>
+              <span style="font-size:12px;">Adjustment</span>
+            </a>
+            <a href="/products" class="btn btn-secondary" style="flex-direction:column; align-items:center; gap:6px; padding:16px; text-align:center;">
+              <span style="font-size:24px;">➕</span>
+              <span style="font-size:12px;">Add Product</span>
+            </a>
+            <a href="/history" class="btn btn-secondary" style="flex-direction:column; align-items:center; gap:6px; padding:16px; text-align:center;">
+              <span style="font-size:24px;">📋</span>
+              <span style="font-size:12px;">Move History</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast-container" id="toastContainer"></div>
+
+<script src="/js/sidebar.js"></script>
+<script src="/js/api.js"></script>
+<script>
+requireAuth();
+document.getElementById('sidebarMount').innerHTML = getSidebarHTML('dashboard');
+initSidebar();
+document.getElementById('dashDate').textContent = new Date().toLocaleDateString('en-IN', {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+
+async function loadDashboard() {
+  try {
+    const kpis = await apiFetch('/dashboard/kpis');
+    animateNum('kpiProducts', kpis.total_products || 0);
+    animateNum('kpiLowStock', kpis.low_stock_count || 0);
+    animateNum('kpiReceipts', kpis.pending_receipts || 0);
+    animateNum('kpiDeliveries', kpis.pending_deliveries || 0);
+    animateNum('kpiTransfers', kpis.pending_transfers || 0);
+    document.querySelectorAll('.kpi-value').forEach(el => el.classList.remove('skeleton'));
+
+    // Activity feed
+    const moves = await apiFetch('/dashboard/recent-moves');
+    const feed = document.getElementById('activityFeed');
+    if (moves.length === 0) {
+      feed.innerHTML = '<div class="empty-state"><div class="empty-icon">📋</div><div class="empty-title">No recent activity</div></div>';
+    } else {
+      const typeIcons = { receipt:'📥', delivery:'📤', transfer:'🔄', adjustment:'⚖️' };
+      feed.innerHTML = moves.map(m => `
+        <div class="activity-item">
+          <div class="activity-dot" style="background:${m.move_type==='receipt'?'var(--green)':m.move_type==='delivery'?'var(--red)':'var(--accent)'}"></div>
+          <div class="activity-content">
+            <div class="activity-text">
+              ${typeIcons[m.move_type]||'📋'} <strong>${m.product_name}</strong> — ${m.move_type} 
+              <span style="color:${m.move_type==='delivery'?'var(--red)':'var(--green)'};">${m.move_type==='delivery'?'−':'+'}${formatNum(m.quantity)}</span>
+            </div>
+            <div class="activity-time">${formatDateTime(m.created_at)}</div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // Low stock
+    const lowStock = await apiFetch('/products?low_stock=1');
+    const tbl = document.getElementById('lowStockTable');
+    if (!lowStock.length) {
+      tbl.innerHTML = '<div class="empty-state"><div class="empty-icon">✅</div><div class="empty-title">All stock levels OK</div></div>';
+    } else {
+      tbl.innerHTML = `<table class="data-table">
+        <thead><tr><th>Product</th><th>SKU</th><th>Stock</th><th>Min</th></tr></thead>
+        <tbody>${lowStock.slice(0,6).map(p=>`
+          <tr>
+            <td>${p.name}</td>
+            <td><span class="sku-chip">${p.sku}</span></td>
+            <td><span style="color:${p.total_stock<=0?'var(--red)':'var(--amber)'}; font-family:var(--font-mono); font-weight:600;">${formatNum(p.total_stock)}</span></td>
+            <td style="font-family:var(--font-mono); color:var(--text3);">${formatNum(p.min_stock)}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>`;
+    }
+  } catch(e) { showToast('Failed to load dashboard: '+e.message, 'error'); }
+}
+
+function animateNum(id, target) {
+  const el = document.getElementById(id);
+  el.classList.remove('skeleton');
+  el.style.height = 'auto'; el.style.width = 'auto';
+  let current = 0;
+  const step = Math.ceil(target / 20);
+  const timer = setInterval(() => {
+    current = Math.min(current + step, target);
+    el.textContent = formatNum(current);
+    if (current >= target) clearInterval(timer);
+  }, 40);
+}
+
+loadDashboard();
+</script>
+</body>
+</html>
